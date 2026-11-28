@@ -133,7 +133,7 @@ const LS='misfinanzas-v1',PAL=['#6242b8','#e8718a','#2fa9a0','#9b6b4a','#b86fd9'
 function fixCfg(){cfg=Object.assign({},DEF,cfg);cfg.goals=cfg.goals||{};cfg.saveGoals=cfg.saveGoals||[];cfg.periods=cfg.periods||[];if(cfg.goal&&!Object.keys(cfg.goals).length&&cfg.tabs[0])cfg.goals[cfg.tabs[0]]=cfg.goal;delete cfg.goal}
 
 /* ---------- almacenamiento ---------- */
-function loadLocal(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){txs=d.txs||[];cfg=d.cfg||cfg}}catch(e){}fixCfg();render()}
+function loadLocal(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){txs=d.txs||[];cfg=d.cfg||cfg}}catch(e){}fixCfg();cfgReady=true;render()}
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({txs,cfg}))}catch(e){}}
 async function saveTx(t){
   if(col){try{await col.doc(t.id).set(t)}catch(e){$('#warn').textContent='No se pudo guardar. Probá de nuevo.'}}
@@ -151,7 +151,7 @@ async function init(){
     const user=await claude.use('user'),db=await claude.use('db');
     if(user&&db){
       col=db.collection('data/users/'+await user.id());
-      col.onSnapshot(s=>{txs=[];s.docs.forEach(d=>{const v=JSON.parse(JSON.stringify(d.data()||{}));if(d.id==='config'){if(!cfgBusy)cfg=v}else txs.push(Object.assign({id:d.id},v))});fixCfg();render()},
+      col.onSnapshot(s=>{txs=[];s.docs.forEach(d=>{const v=JSON.parse(JSON.stringify(d.data()||{}));if(d.id==='config'){if(!cfgBusy)cfg=v}else txs.push(Object.assign({id:d.id},v))});fixCfg();cfgReady=true;render()},
         ()=>{col=null;$('#warn').textContent='Modo local: los datos quedan solo en este dispositivo.';loadLocal()});
       return;
     }
@@ -162,7 +162,7 @@ async function init(){
 /* ---------- período ---------- */
 function range(){
   const d=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate());
-  if(per.startsWith('p:')){const sp=cfg.periods.find(x=>'p:'+x.id===per);if(sp)return prange(sp,d);per='m'}
+  if(per.startsWith('p:')){const sp=cfg.periods.find(x=>'p:'+x.id===per);if(sp)return prange(sp,d);return[new Date(d.getFullYear(),d.getMonth(),1),new Date(d.getFullYear(),d.getMonth()+1,0)]}
   if(per==='c')return[new Date(cA+'T00:00'),new Date(cB+'T00:00')];
   if(per==='y')return[new Date(d.getFullYear(),0,1),new Date(d.getFullYear(),11,31)];
   if(per==='m')return[new Date(d.getFullYear(),d.getMonth(),1),new Date(d.getFullYear(),d.getMonth()+1,0)];
@@ -213,7 +213,7 @@ function pieHTML(I,G,A,by){
   return `<div class="pie">${svg}<div class="leg">${leg||'<span class="mu">Sin datos en este período</span>'}</div></div>`;
 }
 
-let editId=null,goalEdit=null,av=false,addingTab=false,addingPeriod=false,curRange=['',''],lastSaldo=0;
+let editId=null,goalEdit=null,av=false,addingTab=false,addingPeriod=false,curRange=['',''],lastSaldo=0,cfgReady=false;
 const edUI=id=>`<button class="del" data-edit="${esc(id)}">✏️ Editar</button>`;
 function endEdit(){editId=null;$('#fOk').textContent='Guardar';$('#fCancel').style.display='none'}
 function startEdit(id){
@@ -250,6 +250,16 @@ let pend=null;const note=m=>{$('#fMsg').textContent=m};
 const delUI=(id,virt)=>pend===id?`<span class="mu">¿Borrar${virt?' toda la compra':''}?</span> <button class="chip" data-yes="${esc(id)}">Sí</button> <button class="chip" data-no="1">No</button>`:`<button class="del" data-del="${esc(id)}">🗑 Borrar</button>`;
 const rowBase=t=>`<div class="tx"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${usdTag(t)}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}">${t.type==='ingreso'?'+':'−'}${money(t.amt)}</b><br>${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
 
+function saveUI(){try{localStorage.setItem('mf-ui',JSON.stringify({per,sel:[...sel],av,cA,cB}))}catch(e){}}
+function loadUI(){
+  try{
+    const u=JSON.parse(localStorage.getItem('mf-ui')||'null');if(!u)return;
+    if(typeof u.per==='string'&&/^(w|m|y|c|p:[\w-]+)$/.test(u.per))per=u.per;
+    if(Array.isArray(u.sel))sel=new Set(u.sel.filter(x=>typeof x==='string'));
+    if(/^\d{4}-\d{2}-\d{2}$/.test(u.cA||'')&&/^\d{4}-\d{2}-\d{2}$/.test(u.cB||'')){cA=u.cA;cB=u.cB}
+    if(u.av)setAv(true);
+  }catch(e){}
+}
 const WD=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 function prange(p,d){
   if(p.kind==='w'){const a=new Date(d);a.setDate(d.getDate()-((d.getDay()-p.start+7)%7));const b=new Date(a);b.setDate(a.getDate()+6);return[a,b]}
@@ -324,7 +334,8 @@ function renderAv(all,DA,DB){
 }
 function render(){
   fixCfg();applyTheme();
-  sel=new Set([...sel].filter(t=>cfg.tabs.includes(t)));
+  if(cfgReady){sel=new Set([...sel].filter(t=>cfg.tabs.includes(t)));if(per.startsWith('p:')&&!cfg.periods.some(x=>'p:'+x.id===per))per='m'}
+  saveUI();
   $('#per').innerHTML=[['w','Semana'],['m','Mes'],['y','Año'],['c','Personalizado'],...cfg.periods.map(x=>['p:'+x.id,x.name])].map(([k,n])=>`<button data-p="${esc(k)}" class="${per===k?'on':''}">${esc(n)}</button>`).join('')+'<button data-addper="1" aria-label="Crear período propio">+</button>';
   const pf=$('#pform');
   if(addingPeriod){if(!pf.firstChild)pf.innerHTML=`<div class="card"><h2>Nuevo período</h2><div style="display:grid;gap:8px"><input id="pName" placeholder="Nombre (ej: Sábado a sábado)" maxlength="30"><select id="pKind"><option value="w">Semanal (7 días)</option><option value="m">Mensual (del día X al día anterior del mes siguiente)</option></select><select id="pSW">${WD.map((n,i)=>`<option value="${i}" ${i===6?'selected':''}>Empieza el ${n}</option>`).join('')}</select><select id="pSM" style="display:none">${Array.from({length:28},(_,i)=>`<option value="${i+1}">Empieza el día ${i+1}</option>`).join('')}</select><div class="two"><button class="add" type="button" data-psave="1">Guardar período</button><button class="chip" type="button" data-pcancel="1">Cancelar</button></div></div></div>`}else pf.innerHTML='';
@@ -479,7 +490,7 @@ $('#f').addEventListener('submit',e=>{
 });
 $('#fDate').value=iso(new Date());
 try{if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js')}catch(e){}
-render();init();
+loadUI();render();init();
 setTimeout(()=>{const a=document.activeElement;if(a&&a!==document.body&&a.blur)a.blur()},50);
 </script>
 </body>
