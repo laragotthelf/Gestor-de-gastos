@@ -61,6 +61,7 @@ details summary{cursor:pointer;color:var(--solid);font-weight:600}
 .sum>h2{grid-column:1/-1;text-align:left;margin:0 0 2px}
 .leg div{cursor:pointer;border-radius:6px;padding:2px 4px}.leg div.sel{background:var(--soft)}.leg b{font-weight:600}
 #per{flex-wrap:wrap}#per button{flex:1 1 auto;white-space:nowrap}#per [data-addper]{flex:0 0 auto}
+#f .seg button{padding:6px 4px;white-space:nowrap}.seg button.on.t{background:var(--sal)}
 .av-only{display:none}body.av .av-only{display:block}body.av .noav{display:none!important}
 .goal{background:var(--soft);border-radius:14px;padding:12px;margin-bottom:8px}.qt{display:inline-flex;gap:6px;align-items:center}.qt input{width:150px;padding:6px 12px;border-radius:99px}
 </style>
@@ -87,15 +88,17 @@ details summary{cursor:pointer;color:var(--solid);font-weight:600}
  <div class="card">
   <h2>Nuevo movimiento</h2>
   <form id="f">
-   <div class="seg"><button type="button" data-t="gasto" class="on g">Gasto</button><button type="button" data-t="ingreso">Ingreso</button><button type="button" data-t="ahorro">Ahorro</button></div>
+   <div class="seg"><button type="button" data-t="gasto" class="on g">Gasto</button><button type="button" data-t="ingreso">Ingreso</button><button type="button" data-t="ahorro">Ahorro</button><button type="button" data-t="traspaso">↔ Mover</button></div>
    <select id="fTab"></select>
-   <div class="two"><input id="fCat" list="cats" placeholder="Categoría o tarjeta" required><input id="fSub" list="subs" placeholder="Subcategoría (opcional)"></div>
+   <div class="two" id="rCat"><input id="fCat" list="cats" placeholder="Categoría o tarjeta" required><input id="fSub" list="subs" placeholder="Subcategoría (opcional)"></div>
    <datalist id="cats"></datalist><datalist id="subs"></datalist>
-   <label class="ck"><input type="checkbox" id="fMk"> Crear también como pestaña (ej: una tarjeta)</label>
+   <label class="ck" id="rMk"><input type="checkbox" id="fMk"> Crear también como pestaña (ej: una tarjeta)</label>
    <input id="fDesc" placeholder="Descripción">
-   <div style="display:grid;grid-template-columns:90px 1fr;gap:8px"><select id="fCur"><option>ARS</option><option>USD</option></select><input id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Monto" required></div>
+   <div id="rAmt" style="display:grid;grid-template-columns:90px 1fr;gap:8px"><select id="fCur"><option>ARS</option><option>USD</option></select><input id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Monto" required></div>
    <div id="rBox" style="display:none"><input id="fRate" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Cotización del dólar hoy (ARS por 1 USD)"><small class="mu" id="rHint"></small></div>
+   <small class="mu" id="dLbl" style="display:none">Desde: sale del saldo de esa fecha</small>
    <input id="fDate" type="date" required>
+   <div id="tBox" style="display:none;gap:8px"><small class="mu">Hasta: entra como saldo extra en esa fecha</small><input id="fTo" type="date"><small class="mu" id="tHint"></small><button type="button" class="chip" data-usesaldo="1">Usar todo el saldo disponible</button></div>
    <label class="ck" id="ckQ"><input type="checkbox" id="fQ"> Es en cuotas</label>
    <div id="qBox" style="display:none"><input id="fN" type="number" inputmode="numeric" min="1" placeholder="Cantidad de cuotas"><small class="mu" id="qHint"></small></div>
    <div id="fMsg" class="msg" style="color:var(--gas);padding:0"></div>
@@ -177,6 +180,7 @@ function move(n){
   else if(per==='m')ref=new Date(ref.getFullYear(),ref.getMonth()+n,1);
   else ref=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate()+7*n);
   if((per==='m'||per.startsWith('p:'))&&!editId){const now=new Date(),[a0,b0]=range(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate());$('#fDate').value=iso(d0>=a0&&d0<=b0?now:a0)}
+  if(type==='traspaso'&&!editId)tDefaults();
   render();
 }
 
@@ -209,7 +213,7 @@ function pieHTML(I,G,A,by){
   return `<div class="pie">${svg}<div class="leg">${leg||'<span class="mu">Sin datos en este período</span>'}</div></div>`;
 }
 
-let editId=null,goalEdit=null,av=false,addingTab=false,addingPeriod=false;
+let editId=null,goalEdit=null,av=false,addingTab=false,addingPeriod=false,curRange=['',''],lastSaldo=0;
 const edUI=id=>`<button class="del" data-edit="${esc(id)}">✏️ Editar</button>`;
 function endEdit(){editId=null;$('#fOk').textContent='Guardar';$('#fCancel').style.display='none'}
 function startEdit(id){
@@ -221,7 +225,7 @@ function startEdit(id){
   $('#fAmt').value=usd?t.usd:(plan?t.total:t.amt);
   $('#fRate').value=usd?t.rate:(cfg.rate||'');
   $('#fCat').value=t.cat;$('#fSub').value=t.sub||'';$('#fDesc').value=t.desc||'';
-  $('#fDate').value=plan?t.start+'-'+p2(t.day||1):t.date;
+  $('#fDate').value=plan?t.start+'-'+p2(t.day||1):t.date;if(t.type==='traspaso')$('#fTo').value=t.to;
   $('#fQ').checked=plan;$('#fN').value=plan?t.n:'';$('#fMk').checked=false;
   manualTab=t.tab;
   $('#fOk').textContent='Guardar cambios';$('#fCancel').style.display='';
@@ -244,7 +248,7 @@ function toggleTheme(){
 }
 let pend=null;const note=m=>{$('#fMsg').textContent=m};
 const delUI=(id,virt)=>pend===id?`<span class="mu">¿Borrar${virt?' toda la compra':''}?</span> <button class="chip" data-yes="${esc(id)}">Sí</button> <button class="chip" data-no="1">No</button>`:`<button class="del" data-del="${esc(id)}">🗑 Borrar</button>`;
-const rowHTML=t=>`<div class="tx"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${usdTag(t)}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}">${t.type==='ingreso'?'+':'−'}${money(t.amt)}</b><br>${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
+const rowBase=t=>`<div class="tx"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${usdTag(t)}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}">${t.type==='ingreso'?'+':'−'}${money(t.amt)}</b><br>${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
 
 const WD=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 function prange(p,d){
@@ -256,6 +260,38 @@ const pdesc=p=>p.kind==='w'?'Semanal · de '+WD[p.start]+' a '+WD[(p.start+6)%7]
 function periodsHTML(){
   const ps=cfg.periods||[];
   return '<p class="mu" style="margin:12px 0 6px">Períodos guardados:</p>'+(ps.length?ps.map(p=>`<div class="row" style="justify-content:space-between;margin-bottom:6px"><span>${esc(p.name)} <small class="mu">${esc(pdesc(p))}</small></span>${pend==='pr:'+p.id?`<span><button class="chip" data-yes="pr:${esc(p.id)}">Sí</button> <button class="chip" data-no="1">No</button></span>`:`<button class="chip" data-del="pr:${esc(p.id)}">✕</button>`}</div>`).join(''):'<small class="mu">Todavía no guardaste ninguno. Creá uno con el botón + al lado de Semana, Mes y Año.</small>');
+}
+const rowHTML=t=>t.type==='traspaso'?trRow(t):rowBase(t);
+function trRow(t){
+  const[a,b]=curRange,out=t.date>=a&&t.date<=b,inn=t.to>=a&&t.to<=b,fmt=x=>x.split('-').reverse().join('/');
+  const sign=out&&inn?'↔ ':out?'−':'+',txt=out&&inn?'Movido dentro del período':out?'Sale hacia el '+fmt(t.to):'Viene del '+fmt(t.date);
+  return `<div class="tx"><div><b>↔ Mover saldo</b><span class="tag">${esc(t.tab)}</span><br><small>${esc(fmt(t.date))} → ${esc(fmt(t.to))}${t.desc?' · '+esc(t.desc):''}</small><br><small class="mu">${txt}</small></div><div style="text-align:right"><b class="s">${sign}${money(t.amt)}</b><br>${edUI(t.id)} ${delUI(t.id,false)}</div></div>`;
+}
+function tDefaults(){
+  const[a0,b0]=range(),n=new Date(),d0=new Date(n.getFullYear(),n.getMonth(),n.getDate()),to=new Date(b0.getFullYear(),b0.getMonth(),b0.getDate()+1);
+  $('#fDate').value=iso(d0>=a0&&d0<=b0?d0:b0);$('#fTo').value=iso(to);
+}
+function updTHint(){const h=$('#tHint');if(h)h.textContent='Saldo disponible en lo que estás viendo: '+money(lastSaldo)}
+function tUI(){
+  const tr=type==='traspaso';
+  $('#rCat').style.display=$('#rMk').style.display=tr?'none':'';
+  $('#fCat').required=!tr;
+  $('#fCur').style.display=tr?'none':'';$('#rAmt').style.gridTemplateColumns=tr?'1fr':'90px 1fr';
+  if(tr)$('#fCur').value='ARS';
+  $('#tBox').style.display=tr?'grid':'none';$('#dLbl').style.display=tr?'':'none';
+  if(tr&&!editId)tDefaults();
+  hints();updTHint();
+}
+function saveTraspaso(amt,date){
+  const to=$('#fTo').value,tab=$('#fTab').value;
+  if(!(amt>0))return note('Poné el monto a mover.');
+  if(!tab)return note('Elegí una pestaña.');
+  if(!date||!to)return note('Poné las dos fechas.');
+  if(to===date)return note('Las fechas desde y hasta no pueden ser iguales.');
+  const id=editId||'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  saveTx({id,type:'traspaso',tab,cat:'Traspaso',desc:$('#fDesc').value.trim(),amt,date,to});
+  $('#fDesc').value='';$('#fAmt').value='';endEdit();hints();
+  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
 }
 function setAv(v){
   if(av===v)return;av=v;document.body.classList.toggle('av',v);
@@ -307,10 +343,10 @@ function render(){
   const[a,b]=range(),DA=iso(a),DB=iso(b);
   const real=txs.filter(t=>t.kind!=='plan'),plans=txs.filter(t=>t.kind==='plan');
   const all=[...real,...plans.flatMap(occ)];
-  const inR=all.filter(t=>t.date>=DA&&t.date<=DB&&inSel(t)).sort((x,y)=>y.date.localeCompare(x.date)||String(y.id).localeCompare(x.id));
+  const inR=all.filter(t=>(t.date>=DA&&t.date<=DB||(t.type==='traspaso'&&t.to>=DA&&t.to<=DB))&&inSel(t)).sort((x,y)=>y.date.localeCompare(x.date)||String(y.id).localeCompare(x.id));
   const I=inR.filter(t=>t.type==='ingreso').reduce((s,t)=>s+t.amt,0),G=inR.filter(t=>t.type==='gasto').reduce((s,t)=>s+t.amt,0);
-  $('#sI').textContent=money(I);$('#sG').textContent=money(G);const A=inR.filter(t=>t.type==='ahorro').reduce((s,t)=>s+t.amt,0);$('#sA').textContent=money(A);
-  const S=$('#sS');S.textContent=money(I-G-A);$('#sSub').textContent='Ingresos − gastos − ahorro · '+label();S.className=I-G-A>=0?'s':'g';
+  $('#sI').textContent=money(I);$('#sG').textContent=money(G);const A=inR.filter(t=>t.type==='ahorro').reduce((s,t)=>s+t.amt,0);$('#sA').textContent=money(A);const TR=all.filter(t=>t.type==='traspaso'&&inSel(t)).reduce((s,t)=>s+(t.date>=DA&&t.date<=DB?-t.amt:0)+(t.to>=DA&&t.to<=DB?t.amt:0),0);
+  const S=$('#sS');S.textContent=money(I-G-A+TR);$('#sSub').textContent='Ingresos − gastos − ahorro'+(TR?' ± traspasos':'')+' · '+label();S.className=I-G-A+TR>=0?'s':'g';lastSaldo=I-G-A+TR;curRange=[DA,DB];updTHint();
   const days=Math.max(1,(b-a)/864e5+1),f=per==='m'?1:per==='y'?12:days/30.4;
 
   // presupuesto
@@ -325,7 +361,7 @@ function render(){
 
   // categorías (con subcategorías)
   const by={};inR.filter(t=>t.type==='gasto').forEach(t=>{const o=by[t.cat]=by[t.cat]||{tot:0,subs:{}};o.tot+=t.amt;if(t.sub)o.subs[t.sub]=(o.subs[t.sub]||0)+t.amt});
-  $('#pie').innerHTML=pieHTML(I,G,A,by);
+  $('#pie').innerHTML=pieHTML(I+TR,G,A,by);
   const ents=Object.entries(by).sort((x,y)=>y[1].tot-x[1].tot),mx=ents[0]?ents[0][1].tot:1;
   $('#cat').innerHTML=ents.length?ents.map(([c,o])=>`<div class="cat"><span>${esc(c)}</span><div class="bar"><i style="width:${o.tot/mx*100}%"></i></div><b>${money(o.tot)}</b></div>`+Object.entries(o.subs).sort((x,y)=>y[1]-x[1]).map(([s,v])=>`<div class="cat sub"><span>${esc(s)}</span><div class="bar"><i style="width:${v/o.tot*100}%"></i></div><span>${money(v)}</span></div>`).join('')).join(''):'<div class="msg">Sin gastos en este período</div>';
 
@@ -340,7 +376,7 @@ function render(){
   if(A>0)h+='<div style="margin-top:10px">'+Object.entries(ab).sort((x,y)=>y[1]-x[1]).map(([c,v])=>`<div class="cat"><span>${esc(c)}</span><div class="bar"><i style="width:${v/A*100}%;background:var(--aho)"></i></div><b>${money(v)}</b></div>`).join('')+'</div>';
   h+=`<h2 style="margin-top:16px">Definí tu meta</h2><small class="mu" style="display:block;margin-bottom:8px">Escribí cuánto querés ahorrar <b>por mes</b> en cada pestaña. Después tocá Calcular: te digo cuánto te falta y en qué categorías conviene recortar.</small>`+names.map(n=>`<div class="two" style="align-items:center;margin-bottom:6px"><span>${esc(n)}</span><input data-goal="${esc(n)}" type="text" inputmode="decimal" placeholder="Meta mensual $" value="${cfg.goals[n]||''}"></div>`).join('')+'<button class="add" style="width:100%;margin-top:4px" data-calc="1">Calcular</button>';
   if(goalM>0){
-    const falta=Math.max(0,goalP-A),disp=I-G-A,need=Math.max(0,falta-disp),pc=Math.max(0,Math.min(100,A/goalP*100));
+    const falta=Math.max(0,goalP-A),disp=I-G-A+TR,need=Math.max(0,falta-disp),pc=Math.max(0,Math.min(100,A/goalP*100));
     h+=`<div class="bar"><i style="width:${pc}%;background:${A>=goalP?'var(--ing)':'var(--aho)'}"></i></div><div class="row" style="justify-content:space-between"><span>Ahorrado en el período: <b class="a">${money(A)}</b></span><span class="mu">meta ${money(goalP)}</span></div>`;
     if(falta<=0)h+='<div class="msg" style="color:var(--ing)">¡Meta cumplida! Ya ahorraste lo que te propusiste.</div>';
     else if(I<=0)h+='<div class="msg">No hay ingresos cargados en este período (o pestaña), así que no puedo calcular. Cargá un ingreso o pasá a la vista Mes.</div>';
@@ -374,14 +410,15 @@ function hints(){
   const usd=$('#fCur').value==='USD',r=parseFloat($('#fRate').value),a=parseFloat($('#fAmt').value),q=$('#fQ').checked,n=parseInt($('#fN').value);
   $('#rBox').style.display=usd?'':'none';
   $('#rHint').textContent=usd&&r>0&&a>0?`≈ ${money(a*r)} en pesos`:'';
-  $('#qBox').style.display=q?'':'none';$('#fAmt').placeholder=q?'Monto total':'Monto';
+  $('#qBox').style.display=q?'':'none';$('#fAmt').placeholder=q?'Monto total':(type==='traspaso'?'Monto a mover':'Monto');
   $('#qHint').textContent=q&&n>0&&a>0?`Cuota mensual: ${money(a*(usd&&r>0?r:1)/n)}`:'Poné el monto total y la cantidad de cuotas.';
 }
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;const d=t.dataset;
-  if(d.addper){addingPeriod=true;render();const q=$('#pName');if(q)q.scrollIntoView({block:'center'})}
+  if(d.usesaldo){$('#fAmt').value=Math.max(0,Math.floor(lastSaldo));hints()}
+  else if(d.addper){addingPeriod=true;render();const q=$('#pName');if(q)q.scrollIntoView({block:'center'})}
   else if(d.pcancel){addingPeriod=false;render()}
   else if(d.psave){const kind=$('#pKind').value,start=+(kind==='w'?$('#pSW').value:$('#pSM').value);let name=$('#pName').value.trim();if(!name)name=kind==='w'?'Semana desde el '+WD[start]:'Mes desde el día '+start;const id='p'+Date.now().toString(36);cfg.periods.push({id,name,kind,start});per='p:'+id;ref=new Date();addingPeriod=false;saveCfg()}
   else if(d.all){setAv(false);sel.clear();manualTab=null;render()}
@@ -393,8 +430,8 @@ document.addEventListener('click',e=>{
   else if(t.id==='gCancel'){goalEdit=null;$('#gN').value='';$('#gT').value='';render()}
   else if(d.gedit){goalEdit=d.gedit;render()}
   else if(d.tab){setAv(false);sel.has(d.tab)?sel.delete(d.tab):sel.add(d.tab);manualTab=null;render()}
-  else if(d.p){per=d.p;render()}
-  else if(d.t){type=d.t;document.querySelectorAll('[data-t]').forEach(b=>b.className=b.dataset.t===type?'on '+({gasto:'g',ingreso:'i',ahorro:'a'}[type]):'');$('#fCat').placeholder=type==='ahorro'?'Destino del ahorro (ej: Fondo, Viaje)':'Categoría o tarjeta';$('#ckQ').style.display=type==='gasto'?'':'none';if(type!=='gasto'){$('#fQ').checked=false;hints()}}
+  else if(d.p){per=d.p;if(type==='traspaso'&&!editId)tDefaults();render()}
+  else if(d.t){type=d.t;document.querySelectorAll('[data-t]').forEach(b=>b.className=b.dataset.t===type?'on '+({gasto:'g',ingreso:'i',ahorro:'a',traspaso:'t'}[type]):'');$('#fCat').placeholder=type==='ahorro'?'Destino del ahorro (ej: Fondo, Viaje)':'Categoría o tarjeta';$('#ckQ').style.display=type==='gasto'?'':'none';if(type!=='gasto'){$('#fQ').checked=false;hints()}}
   else if(d.calc){const ae=document.activeElement;if(ae&&ae.blur)ae.blur();render()}
   else if(d.edit)startEdit(d.edit)
   else if(t.id==='fCancel'){endEdit();['#fCat','#fSub','#fDesc','#fAmt','#fN'].forEach(s=>$(s).value='');$('#fQ').checked=false;hints()}
@@ -419,13 +456,14 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('click',e=>{const el=e.target.closest('[data-sl]');if(!el)return;const n=el.getAttribute('data-sl');pieSel=pieSel===n?null:n;render()});
 document.addEventListener('click',e=>{const c=e.target.closest('.card');if(!c)return;const f=c.firstElementChild;if(f&&f.contains(e.target)&&(f.tagName==='H2'||c.classList.contains('hero')))c.classList.toggle('min')});
+document.addEventListener('click',e=>{if(e.target.closest('[data-t]'))tUI()});
 document.addEventListener('keydown',e=>{if(e.target.id!=='qTab')return;if(e.key==='Enter'){e.preventDefault();addQuickTab()}else if(e.key==='Escape'){addingTab=false;render()}});
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='fCat')updSubs();if(['fCur','fRate','fAmt','fQ','fN'].includes(id))hints()});
 $('#fQ').addEventListener('change',hints);$('#fCur').addEventListener('change',hints);
 $('#f').addEventListener('submit',e=>{
   e.preventDefault();note('');
   let amt=parseFloat($('#fAmt').value),usd=0,rate=0;const cat=$('#fCat').value.trim(),sub=$('#fSub').value.trim(),date=$('#fDate').value;
-  if(!(amt>0)||!cat)return;
+  if(type==='traspaso')return saveTraspaso(amt,date);if(!(amt>0)||!cat)return;
   if($('#fCur').value==='USD'){rate=parseFloat($('#fRate').value);if(!(rate>0))return note('Poné la cotización del dólar.');usd=amt;amt=usd*rate;cfg.rate=rate}
   let tab=$('#fTab').value;const dirty=!!usd||$('#fMk').checked;
   if($('#fMk').checked){if(!cfg.tabs.includes(cat))cfg.tabs.push(cat);tab=cat}
