@@ -60,6 +60,7 @@ details summary{cursor:pointer;color:var(--solid);font-weight:600}
 .card.min>h2:first-child{margin-bottom:0}
 .sum>h2{grid-column:1/-1;text-align:left;margin:0 0 2px}
 .leg div{cursor:pointer;border-radius:6px;padding:2px 4px}.leg div.sel{background:var(--soft)}.leg b{font-weight:600}
+#per{flex-wrap:wrap}#per button{flex:1 1 auto;white-space:nowrap}#per [data-addper]{flex:0 0 auto}
 .av-only{display:none}body.av .av-only{display:block}body.av .noav{display:none!important}
 .goal{background:var(--soft);border-radius:14px;padding:12px;margin-bottom:8px}.qt{display:inline-flex;gap:6px;align-items:center}.qt input{width:150px;padding:6px 12px;border-radius:99px}
 </style>
@@ -69,6 +70,7 @@ details summary{cursor:pointer;color:var(--solid);font-weight:600}
  <div class="row" style="justify-content:space-between"><h1>Gestor de gastos 💸</h1><button class="chip" id="thm" aria-label="Cambiar entre modo claro y oscuro">🌙</button></div>
  <div id="warn" class="msg"></div>
  <div class="seg" id="per" style="margin-top:8px"><button data-p="w">Semana</button><button data-p="m" class="on">Mes</button><button data-p="y">Año</button><button data-p="c">Personalizado</button></div>
+ <div id="pform"></div>
  <div class="nav" id="nav"><button id="prev">‹</button><b id="lbl"></b><button id="next">›</button></div>
  <div class="two" id="cust" style="display:none;margin-bottom:8px"><input type="date" id="cA"><input type="date" id="cB"></div>
  <div class="row" id="tabs" style="margin-bottom:12px"></div>
@@ -125,7 +127,7 @@ const mname=ym=>{const[y,m]=ym.split('-');return new Date(+y,m-1,1).toLocaleDate
 const DEF={tabs:['Trabajo','Personal'],budgets:{},goals:{},prio:{},rate:0};
 let txs=[],cfg=JSON.parse(JSON.stringify(DEF)),type='gasto',per='m',sel=new Set(),manualTab=null,ref=new Date(),col=null,cA=iso(new Date(new Date().getFullYear(),new Date().getMonth(),1)),cB=iso(new Date());
 const LS='misfinanzas-v1',PAL=['#6242b8','#e8718a','#2fa9a0','#9b6b4a','#b86fd9','#8ab83b','#d97a3d','#c94b4b','#4a4fb0','#2fb8d0','#d94f9a','#8c8c3a','#7a8aa0','#8a3f7a','#ff8a65','#45c9a0'];
-function fixCfg(){cfg=Object.assign({},DEF,cfg);cfg.goals=cfg.goals||{};cfg.saveGoals=cfg.saveGoals||[];if(cfg.goal&&!Object.keys(cfg.goals).length&&cfg.tabs[0])cfg.goals[cfg.tabs[0]]=cfg.goal;delete cfg.goal}
+function fixCfg(){cfg=Object.assign({},DEF,cfg);cfg.goals=cfg.goals||{};cfg.saveGoals=cfg.saveGoals||[];cfg.periods=cfg.periods||[];if(cfg.goal&&!Object.keys(cfg.goals).length&&cfg.tabs[0])cfg.goals[cfg.tabs[0]]=cfg.goal;delete cfg.goal}
 
 /* ---------- almacenamiento ---------- */
 function loadLocal(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){txs=d.txs||[];cfg=d.cfg||cfg}}catch(e){}fixCfg();render()}
@@ -157,6 +159,7 @@ async function init(){
 /* ---------- período ---------- */
 function range(){
   const d=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate());
+  if(per.startsWith('p:')){const sp=cfg.periods.find(x=>'p:'+x.id===per);if(sp)return prange(sp,d);per='m'}
   if(per==='c')return[new Date(cA+'T00:00'),new Date(cB+'T00:00')];
   if(per==='y')return[new Date(d.getFullYear(),0,1),new Date(d.getFullYear(),11,31)];
   if(per==='m')return[new Date(d.getFullYear(),d.getMonth(),1),new Date(d.getFullYear(),d.getMonth()+1,0)];
@@ -169,10 +172,11 @@ function label(){
   return f(a)+' – '+f(b);
 }
 function move(n){
-  if(per==='y')ref=new Date(ref.getFullYear()+n,0,1);
+  if(per.startsWith('p:')){const sp=cfg.periods.find(x=>'p:'+x.id===per);if(sp){const[a0]=range();ref=sp.kind==='w'?new Date(a0.getFullYear(),a0.getMonth(),a0.getDate()+7*n):new Date(a0.getFullYear(),a0.getMonth()+n,sp.start)}}
+  else if(per==='y')ref=new Date(ref.getFullYear()+n,0,1);
   else if(per==='m')ref=new Date(ref.getFullYear(),ref.getMonth()+n,1);
   else ref=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate()+7*n);
-  if(per==='m'&&!editId){const now=new Date(),same=ref.getFullYear()===now.getFullYear()&&ref.getMonth()===now.getMonth();$('#fDate').value=iso(same?now:new Date(ref.getFullYear(),ref.getMonth(),1))}
+  if((per==='m'||per.startsWith('p:'))&&!editId){const now=new Date(),[a0,b0]=range(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate());$('#fDate').value=iso(d0>=a0&&d0<=b0?now:a0)}
   render();
 }
 
@@ -205,7 +209,7 @@ function pieHTML(I,G,A,by){
   return `<div class="pie">${svg}<div class="leg">${leg||'<span class="mu">Sin datos en este período</span>'}</div></div>`;
 }
 
-let editId=null,goalEdit=null,av=false,addingTab=false;
+let editId=null,goalEdit=null,av=false,addingTab=false,addingPeriod=false;
 const edUI=id=>`<button class="del" data-edit="${esc(id)}">✏️ Editar</button>`;
 function endEdit(){editId=null;$('#fOk').textContent='Guardar';$('#fCancel').style.display='none'}
 function startEdit(id){
@@ -242,6 +246,17 @@ let pend=null;const note=m=>{$('#fMsg').textContent=m};
 const delUI=(id,virt)=>pend===id?`<span class="mu">¿Borrar${virt?' toda la compra':''}?</span> <button class="chip" data-yes="${esc(id)}">Sí</button> <button class="chip" data-no="1">No</button>`:`<button class="del" data-del="${esc(id)}">🗑 Borrar</button>`;
 const rowHTML=t=>`<div class="tx"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${usdTag(t)}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}">${t.type==='ingreso'?'+':'−'}${money(t.amt)}</b><br>${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
 
+const WD=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+function prange(p,d){
+  if(p.kind==='w'){const a=new Date(d);a.setDate(d.getDate()-((d.getDay()-p.start+7)%7));const b=new Date(a);b.setDate(a.getDate()+6);return[a,b]}
+  const N=p.start,a=d.getDate()>=N?new Date(d.getFullYear(),d.getMonth(),N):new Date(d.getFullYear(),d.getMonth()-1,N);
+  return[a,new Date(a.getFullYear(),a.getMonth()+1,N-1)];
+}
+const pdesc=p=>p.kind==='w'?'Semanal · de '+WD[p.start]+' a '+WD[(p.start+6)%7]:'Mensual · del día '+p.start+' al '+(p.start===1?'último':p.start-1);
+function periodsHTML(){
+  const ps=cfg.periods||[];
+  return '<p class="mu" style="margin:12px 0 6px">Períodos guardados:</p>'+(ps.length?ps.map(p=>`<div class="row" style="justify-content:space-between;margin-bottom:6px"><span>${esc(p.name)} <small class="mu">${esc(pdesc(p))}</small></span>${pend==='pr:'+p.id?`<span><button class="chip" data-yes="pr:${esc(p.id)}">Sí</button> <button class="chip" data-no="1">No</button></span>`:`<button class="chip" data-del="pr:${esc(p.id)}">✕</button>`}</div>`).join(''):'<small class="mu">Todavía no guardaste ninguno. Creá uno con el botón + al lado de Semana, Mes y Año.</small>');
+}
 function setAv(v){
   if(av===v)return;av=v;document.body.classList.toggle('av',v);
   const want=v?'ahorro':(type==='ahorro'?'gasto':null);
@@ -274,7 +289,9 @@ function renderAv(all,DA,DB){
 function render(){
   fixCfg();applyTheme();
   sel=new Set([...sel].filter(t=>cfg.tabs.includes(t)));
-  $('#per').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.p===per));
+  $('#per').innerHTML=[['w','Semana'],['m','Mes'],['y','Año'],['c','Personalizado'],...cfg.periods.map(x=>['p:'+x.id,x.name])].map(([k,n])=>`<button data-p="${esc(k)}" class="${per===k?'on':''}">${esc(n)}</button>`).join('')+'<button data-addper="1" aria-label="Crear período propio">+</button>';
+  const pf=$('#pform');
+  if(addingPeriod){if(!pf.firstChild)pf.innerHTML=`<div class="card"><h2>Nuevo período</h2><div style="display:grid;gap:8px"><input id="pName" placeholder="Nombre (ej: Sábado a sábado)" maxlength="30"><select id="pKind"><option value="w">Semanal (7 días)</option><option value="m">Mensual (del día X al día anterior del mes siguiente)</option></select><select id="pSW">${WD.map((n,i)=>`<option value="${i}" ${i===6?'selected':''}>Empieza el ${n}</option>`).join('')}</select><select id="pSM" style="display:none">${Array.from({length:28},(_,i)=>`<option value="${i+1}">Empieza el día ${i+1}</option>`).join('')}</select><div class="two"><button class="add" type="button" data-psave="1">Guardar período</button><button class="chip" type="button" data-pcancel="1">Cancelar</button></div></div></div>`}else pf.innerHTML='';
   $('#cust').style.display=per==='c'?'':'none';$('#nav').style.display=per==='c'?'none':'';
   $('#cA').value=cA;$('#cB').value=cB;$('#lbl').textContent=label();
   const qv=$('#qTab')?$('#qTab').value:'';
@@ -350,7 +367,7 @@ function render(){
   const cats=[...new Set(real.filter(t=>t.cat).map(t=>t.cat))].filter(c=>!cfg.tabs.includes(c));
   $('#cfg').innerHTML=cfg.tabs.map(n=>`<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;margin-bottom:8px"><span>${esc(n)}</span><input type="text" inputmode="decimal" placeholder="Presupuesto mensual" value="${cfg.budgets[n]||''}" data-bud="${esc(n)}">${pend==='rm:'+n?`<span><button class="chip" data-yes="${esc('rm:'+n)}">Sí</button> <button class="chip" data-no="1">No</button></span>`:`<button class="chip" data-rm="${esc(n)}" ${cfg.tabs.length<2?'disabled':''}>✕</button>`}</div>`).join('')
    +`<div class="two" style="grid-template-columns:1fr auto"><input id="newTab" placeholder="Nueva pestaña"><button class="chip" id="addTab">Agregar</button></div>`
-   +(cats.length?`<p class="mu" style="margin:12px 0 6px">Convertir una categoría en pestaña:</p><div class="row">${cats.map(c=>`<button class="chip" data-mk="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>`:'');
+   +periodsHTML()+(cats.length?`<p class="mu" style="margin:12px 0 6px">Convertir una categoría en pestaña:</p><div class="row">${cats.map(c=>`<button class="chip" data-mk="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>`:'');
 }
 function updSubs(){const c=$('#fCat').value.trim();$('#subs').innerHTML=[...new Set(txs.filter(t=>t.sub&&(!c||t.cat===c)).map(t=>t.sub))].map(s=>`<option value="${esc(s)}">`).join('')}
 function hints(){
@@ -364,7 +381,10 @@ function hints(){
 /* ---------- eventos ---------- */
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;const d=t.dataset;
-  if(d.all){setAv(false);sel.clear();manualTab=null;render()}
+  if(d.addper){addingPeriod=true;render();const q=$('#pName');if(q)q.scrollIntoView({block:'center'})}
+  else if(d.pcancel){addingPeriod=false;render()}
+  else if(d.psave){const kind=$('#pKind').value,start=+(kind==='w'?$('#pSW').value:$('#pSM').value);let name=$('#pName').value.trim();if(!name)name=kind==='w'?'Semana desde el '+WD[start]:'Mes desde el día '+start;const id='p'+Date.now().toString(36);cfg.periods.push({id,name,kind,start});per='p:'+id;ref=new Date();addingPeriod=false;saveCfg()}
+  else if(d.all){setAv(false);sel.clear();manualTab=null;render()}
   else if(d.av){setAv(true);manualTab=null;render()}
   else if(d.addtab){addingTab=true;render();const q=$('#qTab');if(q)q.focus()}
   else if(d.qx){addingTab=false;render()}
@@ -381,7 +401,7 @@ document.addEventListener('click',e=>{
   else if(t.id==='thm')toggleTheme();
   else if(d.del){pend=d.del;render()}
   else if(d.no){pend=null;render()}
-  else if(d.yes){const k=d.yes;pend=null;if(k.startsWith('sg:')){cfg.saveGoals=(cfg.saveGoals||[]).filter(g=>g.id!==k.slice(3));saveCfg()}else if(k.startsWith('rm:')){const n=k.slice(3);cfg.tabs=cfg.tabs.filter(x=>x!==n);delete cfg.budgets[n];delete cfg.goals[n];saveCfg()}else{delTx(k);render()}}
+  else if(d.yes){const k=d.yes;pend=null;if(k.startsWith('pr:')){const id=k.slice(3);cfg.periods=cfg.periods.filter(x=>x.id!==id);if(per==='p:'+id)per='m';saveCfg()}else if(k.startsWith('sg:')){cfg.saveGoals=(cfg.saveGoals||[]).filter(g=>g.id!==k.slice(3));saveCfg()}else if(k.startsWith('rm:')){const n=k.slice(3);cfg.tabs=cfg.tabs.filter(x=>x!==n);delete cfg.budgets[n];delete cfg.goals[n];saveCfg()}else{delTx(k);render()}}
   else if(d.rm){pend='rm:'+d.rm;render()}
   else if(d.mk){if(!cfg.tabs.includes(d.mk)){cfg.tabs.push(d.mk);saveCfg()}}
   else if(t.id==='addTab'){const v=$('#newTab').value.trim();if(v&&!cfg.tabs.includes(v)){cfg.tabs.push(v);saveCfg()}}
@@ -389,7 +409,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const el=e.target,d=el.dataset;
-  if(d.bud){cfg.budgets[d.bud]=parseMoney(el.value);saveCfg()}
+  if(el.id==='pKind'){$('#pSW').style.display=el.value==='w'?'':'none';$('#pSM').style.display=el.value==='m'?'':'none'}
+  else if(d.bud){cfg.budgets[d.bud]=parseMoney(el.value);saveCfg()}
   else if(d.goal){cfg.goals[d.goal]=parseMoney(el.value);saveCfg()}
   else if(d.prio){cfg.prio[d.prio]=el.value;saveCfg()}
   else if(d.pay){const[p,ym]=d.pay.split('|');togglePaid(p,ym)}
