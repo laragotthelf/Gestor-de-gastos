@@ -76,12 +76,14 @@ details summary{cursor:pointer;color:var(--solid);font-weight:600}
  <div class="nav" id="nav"><button id="prev">‹</button><b id="lbl"></b><button id="next">›</button></div>
  <div class="two" id="cust" style="display:none;margin-bottom:8px"><input type="date" id="cA"><input type="date" id="cB"></div>
  <div class="row" id="tabs" style="margin-bottom:12px"></div>
+ <div id="curF" class="noav"></div>
 
  <div class="card hero noav"><small>Saldo disponible</small><div id="sS"></div><small id="sSub" style="text-transform:none;letter-spacing:0"></small></div>
  <div class="card sum noav"><h2>Resumen</h2>
   <div><small>Ingresos</small><strong class="i" id="sI"></strong></div>
   <div><small>Gastos</small><strong class="g" id="sG"></strong></div>
   <div><small>Ahorro</small><strong class="a" id="sA"></strong></div>
+  <div id="sU" style="grid-column:1/-1;display:none"></div>
  </div>
  <div class="card noav" id="budget"></div>
  <div id="plans" class="noav"></div>
@@ -250,7 +252,7 @@ function toggleTheme(){
 }
 let pend=null;const note=m=>{$('#fMsg').textContent=m};
 const delUI=(id,virt)=>pend===id?`<span class="mu">¿Borrar${virt?' toda la compra':''}?</span> <button class="chip" data-yes="${esc(id)}">Sí</button> <button class="chip" data-no="1">No</button>`:`<button class="del" data-del="${esc(id)}">🗑 Borrar</button>`;
-const rowBase=t=>`<div class="tx"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${usdTag(t)}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}">${t.type==='ingreso'?'+':'−'}${money(t.amt)}</b><br>${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
+const rowBase=t=>`<div class="tx${t.usd?' usd':''}"><div>${t.virt?`<input type="checkbox" data-pay="${esc(t.planId)}|${t.ym}" ${t.paid?'checked':''}> `:''}<b>${esc(t.cat)}${t.sub?' › '+esc(t.sub):''}</b><span class="tag">${esc(t.tab)}</span>${t.type==='ahorro'?'<span class="tag">Ahorro</span>':''}${t.usd?'<span class="tag usd">US$</span>':''}<br><small>${esc(t.date.split('-').reverse().join('/'))}${t.desc?' · '+esc(t.desc):''}</small></div><div style="text-align:right"><b class="${t.type==='ingreso'?'i':t.type==='ahorro'?'a':'g'}" style="font-size:${t.usd?'17':'15'}px">${t.type==='ingreso'?'+':'−'}${t.usd?'US$ '+fmtN(t.usd):money(t.amt)}</b><br>${t.usd?`<small class="mu">≈ ${money(t.amt)} · a $${fmtN(t.rate)}</small><br>`:''}${edUI(t.virt?t.planId:t.id)} ${delUI(t.virt?t.planId:t.id,t.virt)}</div></div>`;
 
 const CARDS='main>.card,main>#avw>.card';
 function saveUI(){try{localStorage.setItem('mf-ui',JSON.stringify({per,sel:[...sel],av,cA,cB,ty:av?lastMain:type,avc:avCur,min:[...document.querySelectorAll(CARDS)].map(c=>c.classList.contains('min')?1:0)}))}catch(e){}}
@@ -332,6 +334,8 @@ function addQuickTab(){
   if(!cfg.tabs.includes(v))cfg.tabs.push(v);
   sel=new Set([v]);setAv(false);manualTab=null;addingTab=false;saveCfg();
 }
+const curOK=t=>avCur==='all'||(avCur==='usd'?!!t.usd:!t.usd);
+const curChips=()=>{const c=(k,n,x)=>`<button data-avc="${k}" class="${avCur===k?'on '+(x||''):''}">${n}</button>`;return `<div class="seg avf">${c('all','Todos')}${c('ars','Pesos')}${c('usd','US$','u')}</div>`};
 const isSv=t=>t.type==='ahorro'||t.type==='retiro',sgn=t=>t.type==='retiro'?-1:1,isDirect=t=>t.type==='retiro'||(t.type==='ahorro'&&!t.tab);
 function avRow(t){
   const sg=sgn(t),u=t.usd?t.usd:0,cls=sg<0?'g':'i',sign=sg<0?'−':'+',fmt=x=>x.split('-').reverse().join('/');
@@ -347,8 +351,7 @@ function renderAv(all,DA,DB){
   const grp=k=>{const o={};ah.forEach(t=>{const n=t[k]||(k==='tab'?'Directo':'—');const e=o[n]=o[n]||{v:0,u:0};e.v+=sgn(t)*(isU?t.usd:t.amt);if(t.usd)e.u+=sgn(t)*t.usd});return Object.entries(o).sort((x,y)=>Math.abs(y[1].v)-Math.abs(x[1].v))};
   const f=v=>isU?'US$ '+fmtN(v):money(v);
   const bars=rows=>rows.length?rows.map(([n,e])=>`<div class="cat"><span>${esc(n)}</span><div class="bar"><i style="width:${Math.abs(e.v)/Math.abs(rows[0][1].v||1)*100}%;background:${e.v<0?'var(--gas)':'var(--aho)'}"></i></div><span style="text-align:right"><b>${f(e.v)}</b>${!isU&&e.u?`<br><span class="usdc">US$ ${fmtN(e.u)}</span>`:''}</span></div>`).join(''):'<div class="msg">Sin ahorro en este período</div>';
-  const chip=(k,n,c)=>`<button data-avc="${k}" class="${avCur===k?'on '+(c||''):''}">${n}</button>`;
-  const filt=`<div class="seg avf">${chip('all','Todos')}${chip('ars','Pesos')}${chip('usd',`US$ (${nU})`,'u')}</div>`;
+  const filt=curChips();
   const big=isU?`<div style="font-size:32px;font-weight:800;line-height:1.1;color:var(--ing)">US$ ${fmtN(totUsd)}</div><small class="mu">≈ ${money(totUsdArs)} a la cotización de cada carga</small>`:`<div class="a" style="font-size:30px;font-weight:800;line-height:1.1">${money(avCur==='ars'?totArs:totAll)}</div><small class="mu">${avCur==='ars'?'En pesos':'Total'} en ${esc(label())}, sumando todas las pestañas</small>`;
   const split=avCur==='all'&&nU?`<div class="two" style="margin-top:10px"><div class="goal" style="margin:0"><small class="mu">Pesos</small><br><b class="a">${money(totArs)}</b></div><div class="goal" style="margin:0;border-left:3px solid var(--ing)"><small class="mu">Dólares</small><br><b style="color:var(--ing);font-size:17px">US$ ${fmtN(totUsd)}</b><br><small class="mu">≈ ${money(totUsdArs)}</small></div></div>`:'';
   $('#avSum').innerHTML=filt+big+split+`<h2 style="margin:14px 0 4px">Por origen (pestaña)</h2>${bars(grp('tab'))}<h2 style="margin:14px 0 4px">Por categoría (destino)</h2>${bars(grp('cat'))}`;
@@ -387,37 +390,48 @@ function render(){
   const[a,b]=range(),DA=iso(a),DB=iso(b);
   const real=txs.filter(t=>t.kind!=='plan'),plans=txs.filter(t=>t.kind==='plan');
   const all=[...real,...plans.flatMap(occ)];
-  const inR=all.filter(t=>(t.date>=DA&&t.date<=DB||(t.type==='traspaso'&&t.to>=DA&&t.to<=DB))&&inSel(t)&&!isDirect(t)).sort((x,y)=>y.date.localeCompare(x.date)||String(y.id).localeCompare(x.id));
+  const inR=all.filter(t=>(t.date>=DA&&t.date<=DB||(t.type==='traspaso'&&t.to>=DA&&t.to<=DB))&&inSel(t)&&!isDirect(t)&&curOK(t)).sort((x,y)=>y.date.localeCompare(x.date)||String(y.id).localeCompare(x.id));
   const I=inR.filter(t=>t.type==='ingreso').reduce((s,t)=>s+t.amt,0),G=inR.filter(t=>t.type==='gasto').reduce((s,t)=>s+t.amt,0);
-  $('#sI').textContent=money(I);$('#sG').textContent=money(G);const A=inR.filter(t=>t.type==='ahorro').reduce((s,t)=>s+t.amt,0);$('#sA').textContent=money(A);const TR=all.filter(t=>t.type==='traspaso'&&inSel(t)).reduce((s,t)=>s+(t.date>=DA&&t.date<=DB?-t.amt:0)+(t.to>=DA&&t.to<=DB?t.amt:0),0);
+  $('#sI').textContent=money(I);$('#sG').textContent=money(G);const A=inR.filter(t=>t.type==='ahorro').reduce((s,t)=>s+t.amt,0);$('#sA').textContent=money(A);const TR=all.filter(t=>t.type==='traspaso'&&inSel(t)&&curOK(t)).reduce((s,t)=>s+(t.date>=DA&&t.date<=DB?-t.amt:0)+(t.to>=DA&&t.to<=DB?t.amt:0),0);
   const S=$('#sS');S.textContent=money(I-G-A+TR);$('#sSub').textContent='Ingresos − gastos − ahorro'+(TR?' ± traspasos':'')+' · '+label();S.className=I-G-A+TR>=0?'s':'g';lastSaldo=I-G-A+TR;curRange=[DA,DB];updTHint();
+  {const su=ty=>inR.filter(t=>t.type===ty&&t.usd),sU=ty=>su(ty).reduce((x,t)=>x+t.usd,0),sUa=ty=>su(ty).reduce((x,t)=>x+t.amt,0);
+   const Iu=sU('ingreso'),Gu=sU('gasto'),Au=sU('ahorro'),nu=Iu-Gu-Au,nua=sUa('ingreso')-sUa('gasto')-sUa('ahorro'),ub=$('#sU'),U=v=>'US$ '+fmtN(v);
+   if(avCur==='usd'){$('#sI').textContent=U(Iu);$('#sG').textContent=U(Gu);$('#sA').textContent=U(Au);S.textContent=U(nu);S.className=nu>=0?'s':'g';$('#sSub').textContent='≈ '+money(nua)+' a la cotización de cada carga · '+label();ub.style.display='none'}
+   else if(avCur==='all'&&(Iu||Gu||Au)){ub.style.display='';ub.innerHTML=`<div class="goal" style="margin:6px 0 0;border-left:3px solid var(--ing)"><small class="mu">Dólares</small><div class="sum" style="margin-top:4px"><div><small>Ingresos</small><b class="i">${U(Iu)}</b></div><div><small>Gastos</small><b class="g">${U(Gu)}</b></div><div><small>Ahorro</small><b class="a">${U(Au)}</b></div></div><div style="margin-top:6px"><small class="mu">Saldo en dólares</small> <b style="color:var(--ing)">${U(nu)}</b> <small class="mu">≈ ${money(nua)}</small></div></div>`}
+   else ub.style.display='none'}
   const days=Math.max(1,(b-a)/864e5+1),f=per==='m'?1:per==='y'?12:days/30.4;
 
   // presupuesto
   const names=sel.size?[...sel]:cfg.tabs,tot=names.reduce((s,n)=>s+(+cfg.budgets[n]||0),0)*f,bd=$('#budget');
-  if(tot>0){const pct=Math.min(100,G/tot*100),c=G>tot?'var(--gas)':pct>80?'var(--warn)':'var(--ing)';
+  if(tot>0&&avCur!=='usd'){const pct=Math.min(100,G/tot*100),c=G>tot?'var(--gas)':pct>80?'var(--warn)':'var(--ing)';
     bd.style.display='';bd.innerHTML=`<h2>Presupuesto del período</h2><div class="row" style="justify-content:space-between"><span>${money(G)} de ${money(tot)}</span><b style="color:${c}">${G>tot?'Excedido por '+money(G-tot):'Quedan '+money(tot-G)}</b></div><div class="bar"><i style="width:${pct}%;background:${c}"></i></div>`}
   else bd.style.display='none';
 
   // tarjetas de cuotas
-  const act=plans.filter(inSel).map(p=>{const paidN=Object.keys(p.paid||{}).length,rem=Math.max(0,p.total-paidN*p.monthly),next=occ(p).find(o=>!o.paid);return{p,paidN,rem,next}}).filter(x=>x.next);
+  const act=plans.filter(p=>inSel(p)&&curOK(p)).map(p=>{const paidN=Object.keys(p.paid||{}).length,rem=Math.max(0,p.total-paidN*p.monthly),next=occ(p).find(o=>!o.paid);return{p,paidN,rem,next}}).filter(x=>x.next);
   $('#plans').innerHTML=act.length?act.map(({p,paidN,rem,next})=>`<div class="plan"><div class="row" style="justify-content:space-between"><b>${esc(p.cat)}${p.sub?' › '+esc(p.sub):''}${p.desc?' · '+esc(p.desc):''}</b><span>${edUI(p.id)} ${delUI(p.id,1)}</span></div><div class="bar"><i style="width:${rem/p.total*100}%"></i></div><div class="row" style="justify-content:space-between"><span>Te quedan <b class="g">${money(rem)}</b> de ${money(p.total)}</span><small class="mu">${paidN}/${p.n} cuotas pagadas</small></div>${p.usd?`<small class="mu">Original: US$ ${fmtN(p.usd)} a $${fmtN(p.rate)}</small>`:''}<label class="ck" style="margin-top:6px;color:var(--tx)"><input type="checkbox" data-pay="${esc(p.id)}|${next.ym}"> Pagué la cuota ${next.i+1} (${esc(mname(next.ym))}) · ${money(p.monthly)}</label></div>`).join(''):'';
 
   // categorías (con subcategorías)
-  const by={};inR.filter(t=>t.type==='gasto').forEach(t=>{const o=by[t.cat]=by[t.cat]||{tot:0,subs:{}};o.tot+=t.amt;if(t.sub)o.subs[t.sub]=(o.subs[t.sub]||0)+t.amt});
+  const by={};inR.filter(t=>t.type==='gasto').forEach(t=>{const o=by[t.cat]=by[t.cat]||{tot:0,u:0,subs:{}};o.tot+=t.amt;o.u+=t.usd||0;if(t.sub){const e=o.subs[t.sub]=o.subs[t.sub]||{v:0,u:0};e.v+=t.amt;e.u+=t.usd||0}});
   $('#pie').innerHTML=pieHTML(I+TR,G,A,by);
   const ents=Object.entries(by).sort((x,y)=>y[1].tot-x[1].tot),mx=ents[0]?ents[0][1].tot:1;
-  $('#cat').innerHTML=ents.length?ents.map(([c,o])=>`<div class="cat"><span>${esc(c)}</span><div class="bar"><i style="width:${o.tot/mx*100}%"></i></div><b>${money(o.tot)}</b></div>`+Object.entries(o.subs).sort((x,y)=>y[1]-x[1]).map(([s,v])=>`<div class="cat sub"><span>${esc(s)}</span><div class="bar"><i style="width:${v/o.tot*100}%"></i></div><span>${money(v)}</span></div>`).join('')).join(''):'<div class="msg">Sin gastos en este período</div>';
+  $('#cat').innerHTML=ents.length?ents.map(([c,o])=>`<div class="cat"><span>${esc(c)}</span><div class="bar"><i style="width:${o.tot/mx*100}%"></i></div><span style="text-align:right"><b>${money(o.tot)}</b>${o.u?`<br><span class="usdc">US$ ${fmtN(o.u)}</span>`:''}</span></div>`+Object.entries(o.subs).sort((x,y)=>y[1].v-x[1].v).map(([s,v])=>`<div class="cat sub"><span>${esc(s)}</span><div class="bar"><i style="width:${v.v/o.tot*100}%"></i></div><span>${money(v.v)}${v.u?` · US$ ${fmtN(v.u)}`:''}</span></div>`).join('')).join(''):'<div class="msg">Sin gastos en este período</div>';
 
   // movimientos
+  $('#curF').innerHTML=curChips();
   $('#list').innerHTML=inR.length?inR.map(rowHTML).join(''):'<div class="msg">Todavía no hay movimientos</div>';
   renderAv(all,DA,DB);
 
   // ahorro por pestaña
   const goalM=names.reduce((s,n)=>s+(+cfg.goals[n]||0),0),goalP=goalM*f,sv=$('#save');
-  let h=`<h2>Meta de ahorro · ${esc(sel.size?[...sel].join(' + '):'todas las pestañas')}</h2><div class="a" style="font-size:28px;font-weight:700;line-height:1.1">${money(A)}</div><small class="mu">Ahorrado en ${esc(label())}</small>`;
-  const ab={};inR.filter(t=>t.type==='ahorro').forEach(t=>ab[t.cat]=(ab[t.cat]||0)+t.amt);
-  if(A>0)h+='<div style="margin-top:10px">'+Object.entries(ab).sort((x,y)=>y[1]-x[1]).map(([c,v])=>`<div class="cat"><span>${esc(c)}</span><div class="bar"><i style="width:${v/A*100}%;background:var(--aho)"></i></div><b>${money(v)}</b></div>`).join('')+'</div>';
+  let h=`<h2>Meta de ahorro · ${esc(sel.size?[...sel].join(' + '):'todas las pestañas')}</h2>`;
+  {const ah=inR.filter(t=>t.type==='ahorro'),isU=avCur==='usd',U=v=>'US$ '+fmtN(v),f=v=>isU?U(v):money(v);
+   const tU=ah.reduce((x,t)=>x+(t.usd||0),0),tUa=ah.reduce((x,t)=>x+(t.usd?t.amt:0),0),tA=ah.reduce((x,t)=>x+t.amt,0),tP=tA-tUa;
+   h+=isU?`<div style="font-size:32px;font-weight:800;line-height:1.1;color:var(--ing)">${U(tU)}</div><small class="mu">≈ ${money(tUa)} a la cotización de cada carga</small>`:`<div class="a" style="font-size:30px;font-weight:800;line-height:1.1">${money(avCur==='ars'?tP:tA)}</div><small class="mu">${avCur==='ars'?'En pesos':'Ahorrado'} en ${esc(label())}</small>`;
+   if(avCur==='all'&&tU)h+=`<div class="two" style="margin-top:10px"><div class="goal" style="margin:0"><small class="mu">Pesos</small><br><b class="a">${money(tP)}</b></div><div class="goal" style="margin:0;border-left:3px solid var(--ing)"><small class="mu">Dólares</small><br><b style="color:var(--ing);font-size:17px">${U(tU)}</b><br><small class="mu">≈ ${money(tUa)}</small></div></div>`;
+   const grp=k=>{const o={};ah.forEach(t=>{const n=t[k]||'—',e=o[n]=o[n]||{v:0,u:0};e.v+=isU?t.usd:t.amt;e.u+=t.usd||0});return Object.entries(o).sort((x,y)=>y[1].v-x[1].v)};
+   const bars=rows=>rows.map(([n,e])=>`<div class="cat"><span>${esc(n)}</span><div class="bar"><i style="width:${e.v/(rows[0][1].v||1)*100}%;background:var(--aho)"></i></div><span style="text-align:right"><b>${f(e.v)}</b>${!isU&&e.u?`<br><span class="usdc">${U(e.u)}</span>`:''}</span></div>`).join('');
+   if(ah.length){if(names.length>1)h+=`<h2 style="margin:14px 0 4px">Por origen (pestaña)</h2>${bars(grp('tab'))}`;h+=`<h2 style="margin:14px 0 4px">Por categoría (destino)</h2>${bars(grp('cat'))}`}}
   h+=`<h2 style="margin-top:16px">Definí tu meta</h2><small class="mu" style="display:block;margin-bottom:8px">Escribí cuánto querés ahorrar <b>por mes</b> en cada pestaña. Después tocá Calcular: te digo cuánto te falta y en qué categorías conviene recortar.</small>`+names.map(n=>`<div class="two" style="align-items:center;margin-bottom:6px"><span>${esc(n)}</span><input data-goal="${esc(n)}" type="text" inputmode="decimal" placeholder="Meta mensual $" value="${cfg.goals[n]||''}"></div>`).join('')+'<button class="add" style="width:100%;margin-top:4px" data-calc="1">Calcular</button>';
   if(goalM>0){
     const falta=Math.max(0,goalP-A),disp=I-G-A+TR,need=Math.max(0,falta-disp),pc=Math.max(0,Math.min(100,A/goalP*100));
